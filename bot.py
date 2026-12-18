@@ -9,13 +9,11 @@ from aiogram.types import (
     BotCommand,
     CallbackQuery,
     Message,
-    KeyboardButton,
-    ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
 )
 from google.genai import types
 
-from handlers.button import registration_keyboard
+from handlers.button import phone_request_keyboard, registration_keyboard
 from prompt import HELP_TEXT, START_TEXT, plain_text
 from service.database import MessageDatabase
 from service.gemini import GeminiService
@@ -191,21 +189,22 @@ async def registration_name(message: Message, state: FSMContext) -> None:
     await state.set_state(Registration.waiting_phone)
     await message.answer(
         "Теперь отправьте номер телефона.",
-        reply_markup=ReplyKeyboardMarkup(
-            keyboard=[
-                [KeyboardButton(text="Отправить номер телефона", request_contact=True)]
-            ],
-            resize_keyboard=True,
-            one_time_keyboard=True,
-        ),
+        reply_markup=phone_request_keyboard(),
     )
 
 
 @dp.message(Registration.waiting_phone, F.contact)
 async def registration_contact(message: Message, state: FSMContext) -> None:
     contact = message.contact
-    if contact is None:
-        await message.answer("Не удалось получить номер телефона.")
+    if (
+        contact is None
+        or message.from_user is None
+        or contact.user_id != message.from_user.id
+    ):
+        await message.answer(
+            "Нажмите кнопку «Отправить номер телефона» и отправьте свой контакт.",
+            reply_markup=phone_request_keyboard(),
+        )
         return
     phone = contact.phone_number
     await finish_registration(message, state, phone)
@@ -213,21 +212,11 @@ async def registration_contact(message: Message, state: FSMContext) -> None:
 
 @dp.message(Registration.waiting_phone)
 async def registration_phone(message: Message, state: FSMContext) -> None:
-    phone = (message.text or "").strip()
-    phone_digits = "".join(character for character in phone if character.isdigit())
-    if len(phone_digits) < 7:
-        await message.answer(
-            "Нажмите кнопку «Отправить номер телефона».",
-            reply_markup=ReplyKeyboardMarkup(
-                keyboard=[
-                    [KeyboardButton(text="Отправить номер телефона", request_contact=True)]
-                ],
-                resize_keyboard=True,
-                one_time_keyboard=True,
-            ),
-        )
-        return
-    await finish_registration(message, state, phone)
+    await message.answer(
+        "Для регистрации нажмите кнопку «Отправить номер телефона» "
+        "и подтвердите отправку своего контакта.",
+        reply_markup=phone_request_keyboard(),
+    )
 
 
 async def finish_registration(
